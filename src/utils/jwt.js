@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 function signToken(user) {
   return jwt.sign(
     {
-      sub: user.id,
+      sub: user._id.toString(),
       role: user.role,
     },
     process.env.JWT_SECRET,

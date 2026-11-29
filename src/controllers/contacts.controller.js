@@ -1,192 +1,265 @@
 
-const Contact = require('../models/Contact');
+const mongoose = require('mongoose');
+const { Contact } = require('../models');
+const AppError = require('../utils/AppError');
 
-// GET: Obtener todos los contactos
+// Solo permite guardar los campos autorizados.
+function getContactData(body) {
+  const allowedFields = [
+    'name',
+    'phone',
+    'email',
+    'category',
+    'favorite',
+    'address',
+  ];
 
-const getAllContacts = async (req, res) => {
-    try {
-        const filter = {};
+  const data = {};
 
-        // Filtrar por categoría si se proporciona
-        if (req.query.category) {
-            filter.category = req.query.category;
-        }
-
-        // Filtrar por favoritos si se proporciona
-        if (req.query.favorite !== undefined) {
-            filter.favorite = req.query.favorite === 'true';
-        }
-
-        const contacts = await Contact.find(filter)
-            .sort({ createdAt: -1 });
-
-        res.status(200).json({
-            total: contacts.length,
-            contacts
-        });
-    } catch (error) {
-        res.status(500).json({
-            message: 'Error al obtener contactos',
-            error: error.message
-        });
+  for (const field of allowedFields) {
+    if (Object.hasOwn(body, field)) {
+      data[field] = body[field];
     }
-};
+  }
 
+  return data;
+}
 
-// GET: Obtener contacto por ID
-const getContactById = async (req, res) => {
-    try {
-        const contact = await Contact.findById(req.params.id);
+// Consultar todos los contactos del usuario autenticado.
+async function getAllContacts(req, res, next) {
+  try {
+    const filter = {
+      user: req.user.id,
+    };
 
-        if (!contact) {
-            return res.status(404).json({
-                message: 'Contacto no encontrado'
-            });
-        }
-
-        res.status(200).json(contact);
-    } catch (error) {
-        res.status(400).json({
-            message: 'ID inválido o error al buscar contacto',
-            error: error.message
-        });
+    if (req.query.category) {
+      filter.category = req.query.category;
     }
-};
 
-// POST: Crear contacto
-const createContact = async (req, res) => {
-    try {
-        const contact = await Contact.create(req.body);
+    if (req.query.favorite !== undefined) {
+      if (!['true', 'false'].includes(req.query.favorite)) {
+        return next(new AppError('El filtro favorite debe ser true o false', 400));
+      }
 
-        res.status(201).json({
-            message: 'Contacto creado correctamente',
-            contact
-        });
-    } catch (error) {
-        res.status(400).json({
-            message: 'Error al crear contacto',
-            error: error.message
-        });
+      filter.favorite = req.query.favorite === 'true';
     }
-};
 
-// PUT: Actualizar contacto
-const updateContact = async (req, res) => {
-    try {
-        const contact = await Contact.findByIdAndUpdate(
-            req.params.id,
-            req.body,
-            { new: true, runValidators: true }
-        );
+    const [contacts, total] = await Promise.all([
+      Contact.find(filter).sort({ createdAt: -1 }),
+      Contact.countDocuments(filter),
+    ]);
 
-        if (!contact) {
-            return res.status(404).json({
-                message: 'Contacto no encontrado'
-            });
-        }
+    res.status(200).json({
+      total,
+      contacts,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
 
-        res.status(200).json({
-            message: 'Contacto actualizado correctamente',
-            contact
-        });
-    } catch (error) {
-        res.status(400).json({
-            message: 'Error al actualizar contacto',
-            error: error.message
-        });
+// Consultar un contacto específico.
+async function getContactById(req, res, next) {
+  try {
+    const contact = await Contact.findOne({
+      _id: req.params.id,
+      user: req.user.id,
+    });
+
+    if (!contact) {
+      return next(new AppError('Contacto no encontrado', 404));
     }
-};
 
-// PATCH: Cambiar favorito
-const toggleFavorite = async (req, res) => {
-    try {
-        const contact = await Contact.findById(req.params.id);
-
-        if (!contact) {
-            return res.status(404).json({
-                message: 'Contacto no encontrado'
-            });
-        }
-
-        contact.favorite = !contact.favorite;
-        await contact.save();
-
-        res.status(200).json({
-            message: 'Favorito actualizado',
-            contact
-        });
-    } catch (error) {
-        res.status(400).json({
-            message: 'Error al cambiar favorito',
-            error: error.message
-        });
+    res.status(200).json({ contact });
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return next(new AppError('ID de contacto inválido', 400));
     }
-};
 
-// DELETE: Eliminar contacto
-const deleteContact = async (req, res) => {
-    try {
-        const contact = await Contact.findByIdAndDelete(req.params.id);
+    next(error);
+  }
+}
 
-        if (!contact) {
-            return res.status(404).json({
-                message: 'Contacto no encontrado'
-            });
-        }
+// Crear un contacto.
+async function createContact(req, res, next) {
+  try {
+    const contactData = getContactData(req.body);
 
-        res.status(200).json({
-            message: 'Contacto eliminado correctamente'
-        });
-    } catch (error) {
-        res.status(400).json({
-            message: 'Error al eliminar contacto',
-            error: error.message
-        });
+    const contact = await Contact.create({
+      ...contactData,
+      user: req.user.id,
+    });
+
+    res.status(201).json({
+      message: 'Contacto creado correctamente',
+      contact,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Actualizar un contacto.
+async function updateContact(req, res, next) {
+  try {
+    const contactData = getContactData(req.body);
+
+    const contact = await Contact.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        user: req.user.id,
+      },
+      contactData,
+      {
+        returnDocument: 'after',
+        runValidators: true,
+      }
+    );
+
+    if (!contact) {
+      return next(new AppError('Contacto no encontrado', 404));
     }
-};
 
-// GET: Estadísticas con agregaciones
-const getContactStats = async (req, res) => {
-    try {
-        const contactsByCategory = await Contact.aggregate([
-            {
-                $group: {
-                    _id: '$category',
-                    total: { $sum: 1 }
-                }
-            },
-            {
-                $sort: { total: -1 }
-            }
-        ]);
-
-        const favoritesStats = await Contact.aggregate([
-            {
-                $group: {
-                    _id: '$favorite',
-                    total: { $sum: 1 }
-                }
-            }
-        ]);
-
-        res.status(200).json({
-            contactsByCategory,
-            favoritesStats
-        });
-    } catch (error) {
-        res.status(500).json({
-            message: 'Error al obtener estadísticas',
-            error: error.message
-        });
+    res.status(200).json({
+      message: 'Contacto actualizado correctamente',
+      contact,
+    });
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return next(new AppError('ID de contacto inválido', 400));
     }
-};
+
+    next(error);
+  }
+}
+
+// Cambiar el estado de favorito.
+async function toggleFavorite(req, res, next) {
+  try {
+    const contact = await Contact.findOne({
+      _id: req.params.id,
+      user: req.user.id,
+    });
+
+    if (!contact) {
+      return next(new AppError('Contacto no encontrado', 404));
+    }
+
+    contact.favorite = !contact.favorite;
+
+    await contact.save();
+
+    res.status(200).json({
+      message: 'Estado de favorito actualizado',
+      contact,
+    });
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return next(new AppError('ID de contacto inválido', 400));
+    }
+
+    next(error);
+  }
+}
+
+// Eliminar un contacto.
+async function deleteContact(req, res, next) {
+  try {
+    const contact = await Contact.findOneAndDelete({
+      _id: req.params.id,
+      user: req.user.id,
+    });
+
+    if (!contact) {
+      return next(new AppError('Contacto no encontrado', 404));
+    }
+
+    res.status(200).json({
+      message: 'Contacto eliminado correctamente',
+    });
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return next(new AppError('ID de contacto inválido', 400));
+    }
+
+    next(error);
+  }
+}
+
+// Obtener estadísticas mediante tres agregaciones.
+async function getContactStats(req, res, next) {
+  try {
+    const userId = new mongoose.Types.ObjectId(req.user.id);
+
+    // Primera agregación: contactos por categoría.
+    const contactsByCategory = await Contact.aggregate([
+      {
+        $match: { user: userId },
+      },
+      {
+        $group: {
+          _id: '$category',
+          total: { $sum: 1 },
+        },
+      },
+      {
+        $sort: { total: -1 },
+      },
+    ]);
+
+    // Segunda agregación: estadísticas de favoritos.
+    const favoritesStats = await Contact.aggregate([
+      {
+        $match: { user: userId },
+      },
+      {
+        $group: {
+          _id: '$favorite',
+          total: { $sum: 1 },
+        },
+      },
+    ]);
+
+    // Tercera agregación: contactos por provincia.
+    const contactsByProvince = await Contact.aggregate([
+      {
+        $match: { user: userId },
+      },
+      {
+        $group: {
+          _id: {
+            $cond: [
+              {
+                $in: ['$address.province', [null, '']],
+              },
+              'Sin provincia',
+              '$address.province',
+            ],
+          },
+          total: { $sum: 1 },
+        },
+      },
+      {
+        $sort: { total: -1 },
+      },
+    ]);
+
+    res.status(200).json({
+      contactsByCategory,
+      favoritesStats,
+      contactsByProvince,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
 
 module.exports = {
-    getAllContacts,
-    getContactById,
-    createContact,
-    updateContact,
-    toggleFavorite,
-    deleteContact,
-    getContactStats
+  getAllContacts,
+  getContactById,
+  createContact,
+  updateContact,
+  toggleFavorite,
+  deleteContact,
+  getContactStats,
 };

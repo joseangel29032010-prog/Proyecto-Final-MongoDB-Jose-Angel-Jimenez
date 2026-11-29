@@ -43,27 +43,31 @@ const optionalFields = [
   body('favorite')
     .optional()
     .isBoolean()
-    .withMessage('favorite debe ser true o false')
+    .withMessage('favorite debe ser true o false'),
+
+  body('address')
+    .optional()
+    .isObject()
+    .withMessage('La dirección debe ser un objeto'),
 ];
 
-// POST: nombre y teléfono obligatorios.
 const validateContact = [
   validateName,
   validatePhone,
-  ...optionalFields
+  ...optionalFields,
 ];
 
-// PUT: también exige nombre y teléfono para reemplazar el contacto.
 const validatePutContact = [
   validateName,
   validatePhone,
-  ...optionalFields
+  ...optionalFields,
 ];
 
+// MongoDB utiliza identificadores ObjectId.
 const validateId = [
   param('id')
-    .isInt({ min: 1 })
-    .withMessage('El ID debe ser un número entero positivo')
+    .isMongoId()
+    .withMessage('El ID del contacto no es válido'),
 ];
 
 function checkValidation(req, res, next) {
@@ -80,5 +84,5 @@ module.exports = {
   validateContact,
   validatePutContact,
   validateId,
-  checkValidation
+  checkValidation,
 };

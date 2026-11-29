@@ -3,10 +3,12 @@ const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
 const morgan = require('morgan');
+const mongoose = require('mongoose');
 
 const contactsRoutes = require('./routes/contacts.routes');
 const authRoutes = require('./routes/auth.routes');
 const adminRoutes = require('./routes/admin.routes');
+
 const requestTimer = require('./middlewares/requestTimer');
 const notFound = require('./middlewares/notFound');
 const errorHandler = require('./middlewares/errorHandler');
@@ -19,32 +21,24 @@ app.use(morgan('dev'));
 app.use(express.json());
 app.use(requestTimer);
 
-
 app.get('/', (req, res) => {
-  res.json({ message: 'Contact Book API funcionando' });
+  res.status(200).json({
+    message: 'Contact Book API con MongoDB funcionando',
+  });
 });
 
-app.get('/health', async (req, res) => {
-  try {
-    await require('./config/database').authenticate();
+app.get('/health', (req, res) => {
+  const connected = mongoose.connection.readyState === 1;
 
-    res.status(200).json({
-      status: 'OK',
-      database: 'connected',
-    });
-  } catch (error) {
-    res.status(503).json({
-      status: 'ERROR',
-      database: 'disconnected',
-    });
-  }
+  res.status(connected ? 200 : 503).json({
+    status: connected ? 'OK' : 'ERROR',
+    database: connected ? 'MongoDB conectado' : 'MongoDB desconectado',
+  });
 });
-
 
 app.use('/contacts', contactsRoutes);
 app.use('/auth', authRoutes);
 app.use('/admin', adminRoutes);
-console.log('Rutas /contacts cargadas');
 
 app.use(notFound);
 app.use(errorHandler);

@@ -1,10 +1,11 @@
+
 const bcrypt = require('bcryptjs');
 const AppError = require('../utils/AppError');
 const { User } = require('../models');
 const { signToken } = require('../utils/jwt');
 
 function publicUser(user) {
-  const safeUser = user.get({ plain: true });
+  const safeUser = user.toObject();
   delete safeUser.passwordHash;
   return safeUser;
 }
@@ -12,11 +13,10 @@ function publicUser(user) {
 async function register(req, res, next) {
   try {
     const { name, email, password } = req.body;
-
     const normalizedEmail = email.toLowerCase().trim();
 
     const existingUser = await User.findOne({
-      where: { email: normalizedEmail },
+      email: normalizedEmail,
     });
 
     if (existingUser) {
@@ -39,7 +39,7 @@ async function register(req, res, next) {
       token,
     });
   } catch (error) {
-    if (error.name === 'SequelizeUniqueConstraintError') {
+    if (error.code === 11000) {
       return next(new AppError('El email ya está registrado', 409));
     }
 
@@ -52,7 +52,7 @@ async function login(req, res, next) {
     const { email, password } = req.body;
 
     const user = await User.findOne({
-      where: { email: email.toLowerCase().trim() },
+      email: email.toLowerCase().trim(),
     });
 
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
@@ -72,7 +72,7 @@ async function login(req, res, next) {
 
 async function me(req, res, next) {
   try {
-    const user = await User.findByPk(req.user.id);
+    const user = await User.findById(req.user.id);
 
     if (!user) {
       throw new AppError('Token inválido o expirado', 401);
@@ -82,6 +82,10 @@ async function me(req, res, next) {
       user: publicUser(user),
     });
   } catch (error) {
+    if (error.name === 'CastError') {
+      return next(new AppError('Token inválido o expirado', 401));
+    }
+
     next(error);
   }
 }

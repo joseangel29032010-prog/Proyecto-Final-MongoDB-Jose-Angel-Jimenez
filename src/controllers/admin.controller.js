@@ -1,11 +1,12 @@
+
 const { User } = require('../models');
 const AppError = require('../utils/AppError');
 
 async function getUsers(req, res, next) {
   try {
-    const users = await User.findAll({
-      attributes: { exclude: ['passwordHash'] },
-    });
+    const users = await User.find()
+      .select('-passwordHash')
+      .sort({ createdAt: -1 });
 
     res.status(200).json({ users });
   } catch (error) {
@@ -25,22 +26,28 @@ async function updateUserRole(req, res, next) {
       );
     }
 
-    const user = await User.findByPk(req.params.id);
+    const user = await User.findByIdAndUpdate(
+      req.params.id,
+      { role },
+      {
+        returnDocument: 'after',
+        runValidators: true,
+      }
+    ).select('-passwordHash');
 
     if (!user) {
       throw new AppError('Usuario no encontrado', 404);
     }
 
-    await user.update({ role });
-
-    const safeUser = user.get({ plain: true });
-    delete safeUser.passwordHash;
-
     res.status(200).json({
       message: 'Rol actualizado correctamente',
-      user: safeUser,
+      user,
     });
   } catch (error) {
+    if (error.name === 'CastError') {
+      return next(new AppError('ID de usuario no válido', 400));
+    }
+
     next(error);
   }
 }
